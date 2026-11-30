@@ -269,7 +269,8 @@ pkgs.testers.runNixOSTest {
         agent.succeed("test $(stat -c %a /var/ossec/etc/authd.pass) = 640")
 
     with subtest("agent-auth waits for a slow manager"):
-        # Patch 10. agent-auth read its receive timeout from memory that
+        # Patch 10 set this until Wazuh 4.14.11, which sets it upstream.
+        # Before, agent-auth read its receive timeout from memory that
         # nothing had set, and in CI the value was 1 second. A manager that
         # answered later kept the registration and the agent got no key.
         # The listener here (socat -u) reads and never answers, so the
