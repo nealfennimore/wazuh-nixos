@@ -95,7 +95,6 @@ stdenv.mkDerivation {
     ../patches/04-systemd-owns-privilege-drop.patch
     ../patches/05-fix-active-response-lock-mode.patch
     ../patches/06-collect-nix-store-packages.patch
-    ../patches/10-set-enrollment-recv-timeout.patch
     ../patches/11-request-reload-through-a-file.patch
   ];
 
