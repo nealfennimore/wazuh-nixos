@@ -247,6 +247,30 @@ stdenv.mkDerivation {
       exit 1
     }
 
+    # The nixpkgs bump brought GCC 16, which surfaces a latent discarded-
+    # qualifier in the libbpf copy vendored inside bpftool: its old
+    # resolve_full_path() assigns strchr()'s const char* to a non-const
+    # pointer. Both libbpf Makefiles hardcode -Werror, so that warning now
+    # fatals the build (libbpf.c, resolve_full_path). The outer, current
+    # libbpf already carries the upstream fix and compiles clean. Demote the
+    # escalation at its source by dropping -Werror from the CFLAGS defaults.
+    # RETIRE when the bpftool/libbpf checkpoint caught by the next
+    # DEPS_VERSION bump contains the fix upstream.
+    for mf in \
+      src/external/libbpf-bootstrap/libbpf/src/Makefile \
+      src/external/libbpf-bootstrap/bpftool/libbpf/src/Makefile
+    do
+      sed -i -E 's/^(CFLAGS \?= .*)-Werror /\1/' "$mf"
+      grep -q -- '-Werror' "$mf" && {
+        echo "prePatch: -Werror survived in $mf." >&2
+        exit 1
+      }
+      grep -Eq '^[[:space:]]*CFLAGS \?= ' "$mf" || {
+        echo "prePatch: the CFLAGS default line vanished from $mf." >&2
+        exit 1
+      }
+    done
+
     cat << EOF > "etc/preloaded-vars.conf"
     USER_LANGUAGE="en"
     USER_NO_STOP="y"
