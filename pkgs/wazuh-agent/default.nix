@@ -247,6 +247,67 @@ stdenv.mkDerivation {
       exit 1
     }
 
+    # The nixpkgs bump brought GCC 16, which surfaces a latent discarded-
+    # qualifier in the libbpf copy vendored inside bpftool: its old
+    # resolve_full_path() assigns strchr()'s const char* to a non-const
+    # pointer. Both libbpf Makefiles hardcode -Werror, so that warning now
+    # fatals the build (libbpf.c, resolve_full_path). The outer, current
+    # libbpf already carries the upstream fix and compiles clean. Demote the
+    # escalation at its source by dropping -Werror from the CFLAGS defaults.
+    # RETIRE when the bpftool/libbpf checkpoint caught by the next
+    # DEPS_VERSION bump contains the fix upstream.
+    for mf in \
+      src/external/libbpf-bootstrap/libbpf/src/Makefile \
+      src/external/libbpf-bootstrap/bpftool/libbpf/src/Makefile
+    do
+      sed -i -E 's/^(CFLAGS \?= .*)-Werror /\1/' "$mf"
+      grep -q -- '-Werror' "$mf" && {
+        echo "prePatch: -Werror survived in $mf." >&2
+        exit 1
+      }
+      grep -Eq '^[[:space:]]*CFLAGS \?= ' "$mf" || {
+        echo "prePatch: the CFLAGS default line vanished from $mf." >&2
+        exit 1
+      }
+    done
+
+    # The aarch64 CI leg fails in libbpf's btf.c with "unknown type name
+    # '__u128'" from the kernel uapi <asm/sigcontext.h>. Kernel 7.3
+    # declares the arm64 fpsimd vector registers as __u128, a typedef the
+    # system <linux/types.h> guards with __SIZEOF_INT128__. Three private
+    # copies of <linux/types.h> ship inside the vendored trees below, and
+    # every build step puts their include/ directories ahead of the system
+    # headers, so they shadow the system copy and __u128 is never
+    # declared. Any TU reaching <signal.h> then fails - btf.c gets there
+    # through <sys/param.h>. x86_64 is unaffected because its sigcontext
+    # never names the type.
+    # Backport the five-line guard from upstream libbpf commit f90a9c487d75
+    # ("include: add 128-bit integer types to linux/types.h"), which has
+    # not shipped in a release, exactly as buildroot, Ubuntu's gfs2-utils,
+    # and the kernel stable trees did for their vendored copies. The two
+    # bpftool trees carry the same shadow header; bpftool has not been
+    # reached yet on aarch64, so fix all three before the next leg fails.
+    # RETIRE when the DEPS tarball or the template submodules pin a libbpf
+    # at or past f90a9c487d75.
+    for th in \
+      src/external/libbpf-bootstrap/libbpf/include/linux/types.h \
+      src/external/libbpf-bootstrap/bpftool/include/linux/types.h \
+      src/external/libbpf-bootstrap/bpftool/libbpf/include/linux/types.h
+    do
+      substituteInPlace "$th" \
+        --replace-fail '#include <asm/posix_types.h>' \
+'#include <asm/posix_types.h>
+
+#ifdef __SIZEOF_INT128__
+typedef __signed__ __int128 __s128 __attribute__((aligned(16)));
+typedef unsigned __int128 __u128 __attribute__((aligned(16)));
+#endif'
+      grep -q -- '__u128' "$th" || {
+        echo "prePatch: the __u128 typedef did not land in $th." >&2
+        exit 1
+      }
+    done
+
     cat << EOF > "etc/preloaded-vars.conf"
     USER_LANGUAGE="en"
     USER_NO_STOP="y"

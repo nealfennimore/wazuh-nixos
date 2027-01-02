@@ -4,7 +4,7 @@
 #   sudo nixos-rebuild switch --flake .#nixos-agent-01
 {
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     wazuh.url = "git+https://github.com/nealfennimore/wazuh-nixos";
   };
 
